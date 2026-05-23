@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>The Particle Abyss - By Anurag Nirmal</title>
+    <style>
+        body {
+            background-color: #050505;
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            overflow: hidden;
+        }
+        h1 { margin: 5px 0 2px 0; color: #ff3333; font-size: 24px; text-shadow: 0 0 10px rgba(255,51,51,0.5); }
+        .author { margin: 0 0 10px 0; font-size: 12px; color: #00ffcc; font-weight: bold; letter-spacing: 1px; }
+        p { margin: 5px 0; font-size: 14px; color: #aaa; }
+        canvas {
+            border: 4px solid #ff3333;
+            background-color: #000;
+            box-shadow: 0 0 30px rgba(255, 51, 51, 0.3);
+            cursor: none;
+        }
+        #gameOverScreen {
+            display: none;
+            position: absolute;
+            text-align: center;
+            background: rgba(0, 0, 0, 0.95);
+            padding: 30px;
+            border: 2px solid #ff3333;
+            border-radius: 10px;
+            box-shadow: 0 0 20px #ff3333;
+            max-width: 320px;
+        }
+        .btn-container {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            margin-top: 15px;
+        }
+        button {
+            color: #fff;
+            border: none;
+            padding: 12px 25px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+        .btn-retry { background: #ff3333; }
+        .btn-retry:hover { background: #cc0000; }
+        .btn-share { background: #00ffcc; color: #000; }
+        .btn-share:hover { background: #00ccaa; }
+        #toast {
+            display: none;
+            color: #00ffcc;
+            font-size: 12px;
+            margin-top: 8px;
+            font-family: monospace;
+        }
+    </style>
+</head>
+<body>
+
+    <h1>THE PARTICLE ABYSS</h1>
+    <div class="author">DESIGNED BY: ANURAG NIRMAL</div>
+    <p>Dodge RED nodes. Collect YELLOW cells. Speed scales gently.</p>
+
+    <canvas id="gameCanvas" width="700" height="500"></canvas>
+
+    <div id="gameOverScreen">
+        <h2 style="color: #ff3333; margin: 0; font-size: 32px;">CRITICAL FAILURE</h2>
+        <p id="finalScore" style="font-size: 18px; margin: 15px 0;"></p>
+        
+        <div class="btn-container">
+            <button class="btn-share" onclick="shareScore()">🔗 Share Score Link</button>
+            <button class="btn-retry" onclick="resetGame()">Try Again</button>
+        </div>
+        <div id="toast">Link copied to clipboard!</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const gameOverScreen = document.getElementById("gameOverScreen");
+        const finalScoreText = document.getElementById("finalScore");
+        const toast = document.getElementById("toast");
+
+        let score = 0;
+        let highScore = 0;
+        let speedMultiplier = 0.6; 
+        let gameActive = true;
+        let enemies = [];
+        let item = { x: 0, y: 0, size: 10 };
+        let player = { x: 350, y: 250, size: 12 };
+
+        canvas.addEventListener("mousemove", (e) => {
+            const rect = canvas.getBoundingClientRect();
+            player.x = e.clientX - rect.left;
+            player.y = e.clientY - rect.top;
+        });
+
+        function spawnEnemy() {
+            let side = Math.floor(Math.random() * 4);
+            let x, y, vx, vy;
+
+            if (side === 0) { 
+                x = Math.random() * canvas.width; y = -10;
+                vx = (Math.random() - 0.5) * 3; vy = Math.random() * 2 + 1.5;
+            } else if (side === 1) { 
+                x = canvas.width + 10; y = Math.random() * canvas.height;
+                vx = -(Math.random() * 2 + 1.5); vy = (Math.random() - 0.5) * 3;
+            } else if (side === 2) { 
+                x = Math.random() * canvas.width; y = canvas.height + 10;
+                vx = (Math.random() - 0.5) * 3; vy = -(Math.random() * 2 + 1.5);
+            } else { 
+                x = -10; y = Math.random() * canvas.height;
+                vx = Math.random() * 2 + 1.5; vy = (Math.random() - 0.5) * 3;
+            }
+
+            enemies.push({ x, y, vx, vy, size: Math.random() * 7 + 5 });
+        }
+
+        function relocateItem() {
+            item.x = Math.random() * (canvas.width - 60) + 30;
+            item.y = Math.random() * (canvas.height - 90) + 30; 
+        }
+
+        function checkCollision(obj1, obj2) {
+            let dist = Math.hypot(obj1.x - obj2.x, obj1.y - obj2.y);
+            return dist < (obj1.size + obj2.size);
+        }
+
+        function updateGame() {
+            if (!gameActive) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // 1. Draw Player (Green Square)
+            ctx.fillStyle = "#00ff33";
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = "#00ff33";
+            ctx.fillRect(player.x - player.size/2, player.y - player.size/2, player.size, player.size);
+
+            // 2. Draw Target Item (Yellow Star Node)
+            ctx.fillStyle = "#ffff00";
+            ctx.shadowColor = "#ffff00";
+            ctx.beginPath();
+            ctx.arc(item.x, item.y, item.size, 0, Math.PI * 2);
+            ctx.fill();
+
+            if (checkCollision(player, item)) {
+                score += 10;
+                if (score > highScore) highScore = score;
+                speedMultiplier += 0.03; 
+                relocateItem();
+                spawnEnemy(); 
+            }
+
+            // 3. Draw & Track Red Enemy Nodes
+            ctx.fillStyle = "#ff3333";
+            ctx.shadowColor = "#ff3333";
+
+            for (let i = 0; i < enemies.length; i++) {
+                let e = enemies[i];
+                e.x += e.vx * speedMultiplier;
+                e.y += e.vy * speedMultiplier;
+
+                ctx.beginPath();
+                ctx.arc(e.x, e.y, e.size, 0, Math.PI * 2);
+                ctx.fill();
+
+                if (e.x < -20 || e.x > canvas.width + 20 || e.y < -20 || e.y > canvas.height + 20) {
+                    enemies.splice(i, 1);
+                    i--;
+                    spawnEnemy();
+                    continue;
+                }
+
+                if (checkCollision(player, e)) {
+                    endGame();
+                    return;
+                }
+            }
+
+            ctx.shadowBlur = 0;
+
+            // 4. Integrated Scoreboard & Signature Display Panel
+            ctx.fillStyle = "#111";
+            ctx.fillRect(0, canvas.height - 40, canvas.width, 40);
+            ctx.strokeStyle = "#ff3333";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(0, canvas.height - 40);
+            ctx.lineTo(canvas.width, canvas.height - 40);
+            ctx.stroke();
+
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 14px 'Courier New', monospace";
+            ctx.fillText(`SCORE: ${score}`, 20, canvas.height - 15);
+            ctx.fillText(`HI-SCORE: ${highScore}`, 160, canvas.height - 15);
+            ctx.fillText(`SPEED: ${speedMultiplier.toFixed(2)}x`, 320, canvas.height - 15);
+            
+            ctx.fillStyle = "#00ffcc";
+            ctx.fillText("DEV: ANURAG NIRMAL", 510, canvas.height - 15);
+
+            requestAnimationFrame(updateGame);
+        }
+
+        function endGame() {
+            gameActive = false;
+            finalScoreText.innerHTML = `You scored <strong>${score}</strong> points.<br><span style="color:#00ffcc">Developer: Anurag Nirmal</span>`;
+            gameOverScreen.style.display = "block";
+        }
+
+        // NEW: Share Function Mode Mechanics
+        function shareScore() {
+            // Standard generic base URL if running locally, or it dynamically catches your live website URL
+            const gameUrl = window.location.href.includes('http') ? window.location.href : 'https://github.io';
+            const shareText = `🎮 Can you beat my high score? I just scored ${score} points in 'The Particle Abyss' game designed by Anurag Nirmal! Play it here:`;
+
+            // Mobile devices (Android/iOS Safari/Chrome) share natively via standard apps
+            if (navigator.share) {
+                navigator.share({
+                    title: 'The Particle Abyss High Score',
+                    text: shareText,
+                    url: gameUrl
+                }).catch(err => console.log("Error sharing: ", err));
+            } else {
+                // Desktop fallback layout: Copy complete text invitation directly onto system clipboard string arrays
+                const copyTextBox = document.createElement('textarea');
+                copyTextBox.value = `${shareText} ${gameUrl}`;
+                document.body.appendChild(copyTextBox);
+                copyTextBox.select();
+                document.execCommand('copy');
+                document.body.removeChild(copyTextBox);
+
+                // Flash a small green UI message feedback notification
+                toast.style.display = "block";
+                setTimeout(() => { toast.style.display = "none"; }, 2500);
+            }
+        }
+
+        function resetGame() {
+            score = 0;
+            speedMultiplier = 0.6; 
+            enemies = [];
+            gameActive = true;
+            gameOverScreen.style.display = "none";
+            toast.style.display = "none";
+            
+            for (let i = 0; i < 10; i++) { spawnEnemy(); }
+            relocateItem();
+            updateGame();
+        }
+
+        resetGame();
+    </script>
+</body>
+</html>
